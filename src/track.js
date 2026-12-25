@@ -1,57 +1,69 @@
 import * as THREE from 'three';
+import { createAsphaltTexture, createCurbTexture, createBannerTexture } from './textures.js';
 
 export class Track {
   constructor(scene) {
     this.scene = scene;
-    this.width = 12;
-    this.samples = 200;
-    this.createTrack();
-  }
+    this.width = 14;
+    this.segments = 320;
+    this.samples = 320;
 
-  createTrack() {
-    const points = [
+    const pts = [
       new THREE.Vector3(0, 0, 0),
-      new THREE.Vector3(100, 0, 0),
-      new THREE.Vector3(180, 0, 40),
-      new THREE.Vector3(220, 0, 120),
-      new THREE.Vector3(200, 0, 200),
-      new THREE.Vector3(120, 0, 220),
-      new THREE.Vector3(40, 0, 200),
-      new THREE.Vector3(-20, 0, 160),
-      new THREE.Vector3(-40, 0, 80)
+      new THREE.Vector3(120, 0, 0),
+      new THREE.Vector3(220, 0, 35),
+      new THREE.Vector3(280, 0, 115),
+      new THREE.Vector3(270, 0, 210),
+      new THREE.Vector3(190, 0, 275),
+      new THREE.Vector3(90, 0, 270),
+      new THREE.Vector3(10, 0, 210),
+      new THREE.Vector3(-65, 0, 140),
+      new THREE.Vector3(-80, 0, 55)
     ];
-    this.curve = new THREE.CatmullRomCurve3(points, true, 'catmullrom', 0.5);
+    this.curve = new THREE.CatmullRomCurve3(pts, true, 'catmullrom', 0.45);
 
-    const roadGeo = this.buildRoadGeometry();
-    const roadMat = new THREE.MeshStandardMaterial({ color: 0x2a2a2a, roughness: 0.9 });
-    const roadMesh = new THREE.Mesh(roadGeo, roadMat);
-    this.scene.add(roadMesh);
-
-    this.buildCenterLine();
+    this.precomputeSamples();
+    this.buildRoad();
+    this.buildCurbs();
     this.buildBarriers();
-    this.buildStartLine();
+    this.buildStartGantry();
+    this.buildStreetLamps();
   }
 
-  buildRoadGeometry() {
-    const segments = this.samples;
+  precomputeSamples() {
+    this.samplePoints = [];
+    this.sampleTangents = [];
+    this.sampleNormals = [];
+    for (let i = 0; i <= this.samples; i++) {
+      const t = (i % this.samples) / this.samples;
+      const p = this.curve.getPointAt(t);
+      const tan = this.curve.getTangentAt(t).normalize();
+      const nor = new THREE.Vector3(-tan.z, 0, tan.x).normalize();
+      this.samplePoints.push(p);
+      this.sampleTangents.push(tan);
+      this.sampleNormals.push(nor);
+    }
+  }
+
+  buildRoad() {
     const positions = [];
     const uvs = [];
     const indices = [];
+    const segs = this.segments;
 
-    for (let i = 0; i <= segments; i++) {
-      const t = i / segments;
-      const point = this.curve.getPointAt(t);
-      const tangent = this.curve.getTangentAt(t);
-      const normal = new THREE.Vector3(-tangent.z, 0, tangent.x).normalize();
+    for (let i = 0; i <= segs; i++) {
+      const idx = i % this.samples;
+      const p = this.samplePoints[idx];
+      const n = this.sampleNormals[idx];
 
-      const left = point.clone().addScaledVector(normal, this.width / 2);
-      const right = point.clone().addScaledVector(normal, -this.width / 2);
+      const left = p.clone().addScaledVector(n, this.width / 2);
+      const right = p.clone().addScaledVector(n, -this.width / 2);
 
-      positions.push(left.x, left.y, left.z);
-      positions.push(right.x, right.y, right.z);
-      uvs.push(0, t * 10, 1, t * 10);
+      positions.push(left.x, 0.02, left.z, right.x, 0.02, right.z);
+      const v = (i / segs) * 90;
+      uvs.push(0, v, 1, v);
 
-      if (i < segments) {
+      if (i < segs) {
         const a = i * 2, b = i * 2 + 1, c = (i + 1) * 2, d = (i + 1) * 2 + 1;
         indices.push(a, c, b, b, c, d);
       }
@@ -62,41 +74,92 @@ export class Track {
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     geo.setIndex(indices);
     geo.computeVertexNormals();
-    return geo;
+
+    const asphalt = createAsphaltTexture();
+    const mat = new THREE.MeshStandardMaterial({
+      map: asphalt,
+      roughness: 0.78,
+      metalness: 0.08,
+      envMapIntensity: 0.5
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.receiveShadow = true;
+    this.scene.add(mesh);
+
+    // garis tengah putus-putus
+    const linePts = [];
+    for (let i = 0; i <= segs; i += 2) {
+      const idx = i % this.samples;
+      const p = this.samplePoints[idx];
+      linePts.push(p.clone().setY(0.045));
+    }
+    const lineGeo = new THREE.BufferGeometry().setFromPoints(linePts);
+    const lineMat = new THREE.LineDashedMaterial({ color: 0xf5d000, dashSize: 3.5, gapSize: 4.5 });
+    const centerLine = new THREE.Line(lineGeo, lineMat);
+    centerLine.computeLineDistances();
+    this.scene.add(centerLine);
   }
 
-  buildCenterLine() {
-    const points = [];
-    for (let i = 0; i <= 200; i++) points.push(this.curve.getPointAt(i / 200));
-    const geo = new THREE.BufferGeometry().setFromPoints(points);
-    const mat = new THREE.LineDashedMaterial({ color: 0xffff00, dashSize: 2, gapSize: 3 });
-    const line = new THREE.Line(geo, mat);
-    line.computeLineDistances();
-    line.position.y = 0.02;
-    this.scene.add(line);
+  buildCurbs() {
+    const curbTex = createCurbTexture();
+    const mat = new THREE.MeshStandardMaterial({
+      map: curbTex,
+      roughness: 0.65,
+      metalness: 0.1
+    });
+    const curbWidth = 0.85;
+    const segs = this.segments;
+
+    for (const side of [-1, 1]) {
+      const positions = [];
+      const uvs = [];
+      const indices = [];
+      for (let i = 0; i <= segs; i++) {
+        const idx = i % this.samples;
+        const p = this.samplePoints[idx];
+        const n = this.sampleNormals[idx];
+        const inner = p.clone().addScaledVector(n, side * (this.width / 2));
+        const outer = p.clone().addScaledVector(n, side * (this.width / 2 + curbWidth));
+        positions.push(inner.x, 0.07, inner.z, outer.x, 0.07, outer.z);
+        const v = (i / segs) * 160;
+        uvs.push(0, v, 1, v);
+        if (i < segs) {
+          const a = i * 2, b = i * 2 + 1, c = (i + 1) * 2, d = (i + 1) * 2 + 1;
+          indices.push(a, c, b, b, c, d);
+        }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+      geo.setIndex(indices);
+      geo.computeVertexNormals();
+      const m = new THREE.Mesh(geo, mat);
+      m.receiveShadow = true;
+      this.scene.add(m);
+    }
   }
 
   buildBarriers() {
     const wallMat = new THREE.MeshStandardMaterial({
-      color: 0xffd700, roughness: 0.7, metalness: 0.3, side: THREE.DoubleSide
+      color: 0xd8dde2,
+      roughness: 0.45,
+      metalness: 0.65
     });
-    const wallHeight = 0.8;
-    const wallThickness = 0.5;
+    const postMat = new THREE.MeshStandardMaterial({ color: 0x3a3d44, metalness: 0.7, roughness: 0.4 });
+    const height = 0.85;
+    const segs = this.segments;
 
-    for (let side = -1; side <= 1; side += 2) {
+    for (const side of [-1, 1] of []) {}
+    for (const side of [-1, 1]) {
       const positions = [];
       const indices = [];
-      for (let i = 0; i <= this.samples; i++) {
-        const t = i / this.samples;
-        const point = this.curve.getPointAt(t);
-        const tangent = this.curve.getTangentAt(t);
-        const normal = new THREE.Vector3(-tangent.z, 0, tangent.x).normalize();
-        const offset = normal.clone().multiplyScalar(side * (this.width / 2 + wallThickness / 2));
-        const base = point.clone().add(offset);
-
-        positions.push(base.x, 0, base.z, base.x, wallHeight, base.z);
-
-        if (i < this.samples) {
+      for (let i = 0; i <= segs; i++) {
+        const idx = i % this.samples;
+        const p = this.samplePoints[idx];
+        const n = this.sampleNormals[idx];
+        const base = p.clone().addScaledVector(n, side * (this.width / 2 + 1.15));
+        positions.push(base.x, 0.05, base.z, base.x, height, base.z);
+        if (i < segs) {
           const a = i * 2, b = i * 2 + 1, c = (i + 1) * 2, d = (i + 1) * 2 + 1;
           indices.push(a, c, b, b, c, d);
         }
@@ -105,61 +168,138 @@ export class Track {
       geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
       geo.setIndex(indices);
       geo.computeVertexNormals();
-      this.scene.add(new THREE.Mesh(geo, wallMat));
+      const wall = new THREE.Mesh(geo, wallMat);
+      wall.material.side = THREE.DoubleSide;
+      wall.castShadow = true;
+      wall.receiveShadow = true;
+      this.scene.add(wall);
     }
+
+    // posts every 12 samples
+    const postGeo = new THREE.BoxGeometry(0.18, 1.0, 0.18);
+    const inst = new THREE.InstancedMesh(postGeo, postMat, Math.floor(this.samples / 10) * 2);
+    const dummy = new THREE.Object3D();
+    let count = 0;
+    for (let i = 0; i < this.samples; i += 10) {
+      const p = this.samplePoints[i];
+      const n = this.sampleNormals[i];
+      for (const side of [-1, 1]) {
+        const pos = p.clone().addScaledVector(n, side * (this.width / 2 + 1.15));
+        dummy.position.set(pos.x, 0.5, pos.z);
+        dummy.updateMatrix();
+        inst.setMatrixAt(count++, dummy.matrix);
+      }
+    }
+    inst.count = count;
+    inst.castShadow = true;
+    this.scene.add(inst);
   }
 
-  buildStartLine() {
-    const point = this.curve.getPointAt(0);
-    const tangent = this.curve.getTangentAt(0);
-    const normal = new THREE.Vector3(-tangent.z, 0, tangent.x).normalize();
+  buildStartGantry() {
+    const p = this.samplePoints[0];
+    const tan = this.sampleTangents[0];
+    const nor = this.sampleNormals[0];
+    const angle = Math.atan2(-tan.x, -tan.z);
 
-    const geo = new THREE.PlaneGeometry(this.width, 2);
-    const mat = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      transparent: true,
-      opacity: 0.5,
-      side: THREE.DoubleSide
+    const g = new THREE.Group();
+    const pillarMat = new THREE.MeshStandardMaterial({ color: 0x20242c, metalness: 0.7, roughness: 0.35 });
+    for (const side of [-1, 1]) {
+      const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.55, 6.5, 0.55), pillarMat);
+      pillar.position.set(side * (this.width / 2 + 0.6), 3.25, 0);
+      pillar.castShadow = true;
+      g.add(pillar);
+    }
+    const bannerTex = createBannerTexture();
+    const bannerMat = new THREE.MeshStandardMaterial({
+      map: bannerTex, emissiveMap: bannerTex, emissive: 0xffffff, emissiveIntensity: 0.85, roughness: 0.4
     });
-    const line = new THREE.Mesh(geo, mat);
-    line.position.copy(point);
-    line.position.y = 0.05;
-    line.rotation.x = -Math.PI / 2;
-    const angle = Math.atan2(tangent.x, tangent.z);
-    line.rotation.z = -angle;
-    this.scene.add(line);
+    const banner = new THREE.Mesh(new THREE.BoxGeometry(this.width + 2.0, 2.1, 0.25), bannerMat);
+    banner.position.y = 6.2;
+    banner.castShadow = true;
+    g.add(banner);
+
+    // garis start di aspal
+    const stripeMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6 });
+    for (let i = -3; i <= 3; i++) {
+      for (let j = 0; j < 2; j++) {
+        if ((i + j) % 2 === 0) {
+          const sq = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.04, 0.9), stripeMat);
+          sq.position.set(i * 0.95, 0.05, 0.1 + j * 0.95);
+          g.add(sq);
+        }
+      }
+    }
+
+    g.position.copy(p);
+    g.rotation.y = angle;
+    this.scene.add(g);
   }
 
-  getNearestInfo(position) {
-    let minDist = Infinity, bestT = 0;
-    for (let i = 0; i <= 100; i++) {
-      const t = i / 100;
-      const p = this.curve.getPointAt(t);
-      const d = p.distanceToSquared(position);
-      if (d < minDist) { minDist = d; bestT = t; }
+  buildStreetLamps() {
+    const poleMat = new THREE.MeshStandardMaterial({ color: 0x30343c, metalness: 0.75, roughness: 0.35 });
+    const bulbMat = new THREE.MeshStandardMaterial({ color: 0xffeeaa, emissive: 0xffdd88, emissiveIntensity: 2.5 });
+
+    for (let i = 12; i < this.samples; i += 22) {
+      const p = this.samplePoints[i];
+      const n = this.sampleNormals[i];
+      const side = (Math.floor(i / 22) % 2 === 0) ? 1 : -1;
+      const base = p.clone().addScaledVector(n, side * (this.width / 2 + 1.8));
+
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 6.2, 8), poleMat);
+      pole.position.set(base.x, 3.1, base.z);
+      pole.castShadow = true;
+      this.scene.add(pole);
+
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.1, 0.1), poleMat);
+      arm.position.set(base.x - n.x * side * 0.8, 6.1, base.z - n.z * side * 0.8);
+      arm.rotation.y = Math.atan2(-n.z, n.x);
+      this.scene.add(arm);
+
+      const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.14, 0.3), bulbMat);
+      bulb.position.set(base.x - n.x * side * 1.5, 6.0, base.z - n.z * side * 1.5);
+      this.scene.add(bulb);
     }
-    for (let i = -5; i <= 5; i++) {
-      const t = Math.max(0, Math.min(1, bestT + i / 500));
-      const p = this.curve.getPointAt(t);
-      const d = p.distanceToSquared(position);
-      if (d < minDist) { minDist = d; bestT = t; }
+  }
+
+  getNearestInfo(position, hintIndex = 0) {
+    let bestIdx = hintIndex;
+    let minDist = Infinity;
+
+    // cari lokal di sekitar hintIndex saja (cepat untuk mobile)
+    const range = 26;
+    for (let off = -range; off <= range; off++) {
+      const idx = (hintIndex + off + this.samples) % this.samples;
+      const p = this.samplePoints[idx];
+      const dx = p.x - position.x;
+      const dz = p.z - position.z;
+      const d = dx * dx + dz * dz;
+      if (d < minDist) {
+        minDist = d;
+        bestIdx = idx;
+      }
     }
-    const point = this.curve.getPointAt(bestT);
-    const tangent = this.curve.getTangentAt(bestT);
-    const normal = new THREE.Vector3(-tangent.z, 0, tangent.x).normalize();
-    const lateral = position.clone().sub(point).dot(normal);
-    return { t: bestT, point, tangent, normal, lateral };
+
+    const point = this.samplePoints[bestIdx];
+    const tangent = this.sampleTangents[bestIdx];
+    const normal = this.sampleNormals[bestIdx];
+    const lateral = (position.x - point.x) * normal.x + (position.z - point.z) * normal.z;
+    const t = bestIdx / this.samples;
+
+    return { index: bestIdx, t, point, tangent, normal, lateral };
   }
 
   clampToTrack(car) {
-    const info = this.getNearestInfo(car.mesh.position);
-    const maxLateral = this.width / 2 - 1.2;
+    const info = this.getNearestInfo(car.mesh.position, car.sampleIndex);
+    car.sampleIndex = info.index;
+    car.currentT = info.t;
+
+    const maxLateral = this.width / 2 - 1.05;
     if (Math.abs(info.lateral) > maxLateral) {
-      const corrected = info.point.clone().addScaledVector(info.normal, Math.sign(info.lateral) * maxLateral);
+      const sign = Math.sign(info.lateral);
+      const corrected = info.point.clone().addScaledVector(info.normal, sign * maxLateral);
       car.mesh.position.x = corrected.x;
       car.mesh.position.z = corrected.z;
-      car.speed *= 0.85;
+      car.speed *= 0.82;
     }
-    car.currentT = info.t;
   }
 }
