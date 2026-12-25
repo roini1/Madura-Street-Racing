@@ -143,13 +143,13 @@ export class Track {
     const wallMat = new THREE.MeshStandardMaterial({
       color: 0xd8dde2,
       roughness: 0.45,
-      metalness: 0.65
+      metalness: 0.65,
+      side: THREE.DoubleSide
     });
     const postMat = new THREE.MeshStandardMaterial({ color: 0x3a3d44, metalness: 0.7, roughness: 0.4 });
     const height = 0.85;
     const segs = this.segments;
 
-    for (const side of [-1, 1] of []) {}
     for (const side of [-1, 1]) {
       const positions = [];
       const indices = [];
@@ -169,15 +169,15 @@ export class Track {
       geo.setIndex(indices);
       geo.computeVertexNormals();
       const wall = new THREE.Mesh(geo, wallMat);
-      wall.material.side = THREE.DoubleSide;
       wall.castShadow = true;
       wall.receiveShadow = true;
       this.scene.add(wall);
     }
 
-    // posts every 12 samples
+    // posts every 10 samples
     const postGeo = new THREE.BoxGeometry(0.18, 1.0, 0.18);
-    const inst = new THREE.InstancedMesh(postGeo, postMat, Math.floor(this.samples / 10) * 2);
+    const maxPosts = Math.floor(this.samples / 10) * 2 + 2;
+    const inst = new THREE.InstancedMesh(postGeo, postMat, maxPosts);
     const dummy = new THREE.Object3D();
     let count = 0;
     for (let i = 0; i < this.samples; i += 10) {
@@ -198,7 +198,6 @@ export class Track {
   buildStartGantry() {
     const p = this.samplePoints[0];
     const tan = this.sampleTangents[0];
-    const nor = this.sampleNormals[0];
     const angle = Math.atan2(-tan.x, -tan.z);
 
     const g = new THREE.Group();
@@ -211,7 +210,11 @@ export class Track {
     }
     const bannerTex = createBannerTexture();
     const bannerMat = new THREE.MeshStandardMaterial({
-      map: bannerTex, emissiveMap: bannerTex, emissive: 0xffffff, emissiveIntensity: 0.85, roughness: 0.4
+      map: bannerTex,
+      emissiveMap: bannerTex,
+      emissive: 0xffffff,
+      emissiveIntensity: 0.85,
+      roughness: 0.4
     });
     const banner = new THREE.Mesh(new THREE.BoxGeometry(this.width + 2.0, 2.1, 0.25), bannerMat);
     banner.position.y = 6.2;
@@ -265,7 +268,6 @@ export class Track {
     let bestIdx = hintIndex;
     let minDist = Infinity;
 
-    // cari lokal di sekitar hintIndex saja (cepat untuk mobile)
     const range = 26;
     for (let off = -range; off <= range; off++) {
       const idx = (hintIndex + off + this.samples) % this.samples;
