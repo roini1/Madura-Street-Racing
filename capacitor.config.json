@@ -1,0 +1,10 @@
+{
+  "appId": "com.madura.streetracing",
+  "appName": "Madura Street Racing",
+  "webDir": "dist",
+  "server": { "androidScheme": "https" },
+  "android": {
+    "allowMixedContent": true,
+    "backgroundColor": "#000000"
+  }
+}
