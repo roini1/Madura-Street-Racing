@@ -11,16 +11,35 @@
 <canvas id="game-canvas"></canvas>
 
 <div id="hud">
-  <div id="speedometer">
-    <div id="speed-value">0</div>
-    <div id="speed-unit">KM/H</div>
+  <div id="top-left">
+    <div id="speed-box">
+      <span id="speed-value">0</span>
+      <span id="speed-unit">KM/H</span>
+    </div>
+    <div id="rpm-wrap">
+      <div id="rpm-bar"></div>
+      <div id="gear-box">N</div>
+    </div>
   </div>
-  <div id="lap-info">
-    <div>LAP <span id="lap-count">1/3</span></div>
-    <div>TIME <span id="lap-time">0:00.00</span></div>
-    <div>POS <span id="position">4/4</span></div>
+
+  <div id="top-right">
+    <div class="hud-pill">LAP <span id="lap-count">1/3</span></div>
+    <div class="hud-pill">TIME <span id="lap-time">0:00.00</span></div>
+    <div class="hud-pill">POS <span id="position">4/4</span></div>
+    <div class="hud-pill">BEST <span id="best-time">--:--</span></div>
   </div>
-  <div id="nitro-bar"><div id="nitro-fill"></div></div>
+
+  <div id="minimap-wrap">
+    <canvas id="minimap" width="150" height="150"></canvas>
+  </div>
+
+  <div id="nitro-wrap">
+    <div id="nitro-label">NITRO</div>
+    <div id="nitro-bar"><div id="nitro-fill"></div></div>
+  </div>
+
+  <div id="drift-indicator"></div>
+  <div id="countdown"></div>
 </div>
 
 <div id="controls">
@@ -30,18 +49,21 @@
   </div>
   <div class="control-group right">
     <button id="btn-brake" class="ctrl-btn small">BRAKE</button>
-    <button id="btn-gas" class="ctrl-btn">GAS</button>
+    <button id="btn-gas" class="ctrl-btn gas">GAS</button>
     <button id="btn-nitro" class="ctrl-btn nitro">NITRO</button>
   </div>
 </div>
 
 <div id="menu">
-  <h1>MADURA STREET RACING</h1>
-  <p>Suramadu Circuit - Pulau Madura</p>
-  <button id="btn-start">MULAI RACE</button>
+  <div class="menu-card">
+    <h1>MADURA STREET RACING</h1>
+    <p>Suramadu Coastal Circuit • Pulau Madura</p>
+    <button id="btn-start">MULAI RACE</button>
+    <div class="hint">Mode Landscape lebih disarankan</div>
+  </div>
 </div>
 
-<div id="loading">Loading...</div>
+<div id="loading">Menyiapkan Mesin...</div>
 <script type="module" src="/src/main.js"></script>
 </body>
 </html>
