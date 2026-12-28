@@ -302,4 +302,39 @@ export class Track {
     const point = this.samplePoints[bestIdx];
     const tangent = this.sampleTangents[bestIdx];
     const normal = this.sampleNormals[bestIdx];
-    const lateral = (position.x - point.x) * normal.x + (position.z - point.z) *
+    const lateral = (position.x - point.x) * normal.x + (position.z - point.z) * normal.z;
+    const t = bestIdx / this.samples;
+    return { index: bestIdx, t, point, tangent, normal, lateral };
+  }
+
+  clampToTrack(car) {
+    const info = this.getNearestInfo(car.mesh.position, car.sampleIndex);
+    car.sampleIndex = info.index;
+    car.currentT = info.t;
+    const maxLateral = this.width / 2 - 1.05;
+    if (Math.abs(info.lateral) > maxLateral) {
+      const sign = Math.sign(info.lateral);
+      const corrected = info.point.clone().addScaledVector(info.normal, sign * maxLateral);
+      car.mesh.position.x = corrected.x;
+      car.mesh.position.z = corrected.z;
+      car.speed *= 0.82;
+    }
+  }
+}
+
+// helper sprite glow
+let _glowTexCache = null;
+function createGlowSprite() {
+  if (_glowTexCache) return _glowTexCache;
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+  g.addColorStop(0, 'rgba(255,255,255,1)');
+  g.addColorStop(0.4, 'rgba(255,220,150,0.6)');
+  g.addColorStop(1, 'rgba(255,180,80,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 64);
+  _glowTexCache = new THREE.CanvasTexture(c);
+  return _glowTexCache;
+}
