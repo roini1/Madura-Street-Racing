@@ -8,7 +8,6 @@ import { AudioEngine } from './audio.js';
 import { Effects } from './effects.js';
 import { PostProcess } from './postprocess.js';
 
-// Tangkap error biar kelihatan di layar HP kalau ada masalah
 window.addEventListener('error', (e) => {
   console.error('GLOBAL ERROR:', e.message);
   const el = document.getElementById('loading');
@@ -36,9 +35,6 @@ class Game {
     });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
-    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.0;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
@@ -53,13 +49,16 @@ class Game {
     this.ui = new UI();
     this.audio = new AudioEngine();
 
-    // PostProcess opsional: kalau gagal di WebView lama, fallback ke render biasa
+    // Coba aktifkan PostProcess; kalau gagal fallback render langsung
     this.post = null;
     try {
       this.post = new PostProcess(this.renderer, this.scene, this.camera);
     } catch (err) {
-      console.warn('PostProcess gagal, pakai render langsung:', err);
+      console.warn('PostProcess gagal, fallback ke render biasa:', err);
       this.post = null;
+      this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      this.renderer.toneMappingExposure = 1.05;
+      this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     }
 
     this.totalLaps = 3;
@@ -259,9 +258,15 @@ class Game {
       this.effects.update(dt);
     }
 
-    if (this.post) {
-      this.post.render(dt);
-    } else {
+    try {
+      if (this.post) this.post.render(dt);
+      else this.renderer.render(this.scene, this.camera);
+    } catch (err) {
+      console.warn('Render post gagal, fallback ke render biasa:', err);
+      this.post = null;
+      this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      this.renderer.toneMappingExposure = 1.05;
+      this.renderer.outputColorSpace = THREE.SRGBColorSpace;
       this.renderer.render(this.scene, this.camera);
     }
   }
