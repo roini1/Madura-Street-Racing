@@ -9,6 +9,11 @@ export class World {
     this.scene = scene;
     this.renderer = renderer;
     this.waterNormal = createWaterNormalTexture();
+
+    // Inisialisasi array DULU sebelum setup dipanggil
+    this.clouds = [];
+    this.shafts = [];
+
     this.setupEnvironmentMap();
     this.setupSkyAndFog();
     this.setupOcean();
@@ -18,9 +23,7 @@ export class World {
     this.setupVegetation();
     this.setupLights();
     this.setupVolumetricSun();
-    this.clouds = [];
     this.setupClouds();
-    this.shafts = [];
   }
 
   setupEnvironmentMap() {
@@ -124,7 +127,6 @@ export class World {
   }
 
   setupVolumetricSun() {
-    // beberapa shaft sinar matahari di langit
     const shaftTex = createLightShaftTexture();
     const mat = new THREE.MeshBasicMaterial({
       map: shaftTex,
