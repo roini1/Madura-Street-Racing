@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createAsphaltTexture, createCurbTexture, createBannerTexture } from './textures.js';
+import { createAsphaltPBR, createCurbPBR, createBannerTexture } from './textures.js';
 
 export class Track {
   constructor(scene) {
@@ -55,14 +55,11 @@ export class Track {
       const idx = i % this.samples;
       const p = this.samplePoints[idx];
       const n = this.sampleNormals[idx];
-
       const left = p.clone().addScaledVector(n, this.width / 2);
       const right = p.clone().addScaledVector(n, -this.width / 2);
-
       positions.push(left.x, 0.02, left.z, right.x, 0.02, right.z);
       const v = (i / segs) * 90;
       uvs.push(0, v, 1, v);
-
       if (i < segs) {
         const a = i * 2, b = i * 2 + 1, c = (i + 1) * 2, d = (i + 1) * 2 + 1;
         indices.push(a, c, b, b, c, d);
@@ -74,19 +71,27 @@ export class Track {
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     geo.setIndex(indices);
     geo.computeVertexNormals();
+    geo.computeTangents();
 
-    const asphalt = createAsphaltTexture();
+    const pbr = createAsphaltPBR();
+    pbr.map.repeat.set(1, 1);
+    pbr.roughnessMap.repeat.set(1, 1);
+    pbr.normalMap.repeat.set(1, 1);
+
     const mat = new THREE.MeshStandardMaterial({
-      map: asphalt,
-      roughness: 0.78,
-      metalness: 0.08,
-      envMapIntensity: 0.5
+      map: pbr.map,
+      roughnessMap: pbr.roughnessMap,
+      normalMap: pbr.normalMap,
+      normalScale: new THREE.Vector2(0.6, 0.6),
+      roughness: 0.85,
+      metalness: pbr.metalness,
+      envMapIntensity: 0.7
     });
+
     const mesh = new THREE.Mesh(geo, mat);
     mesh.receiveShadow = true;
     this.scene.add(mesh);
 
-    // garis tengah putus-putus
     const linePts = [];
     for (let i = 0; i <= segs; i += 2) {
       const idx = i % this.samples;
@@ -101,9 +106,10 @@ export class Track {
   }
 
   buildCurbs() {
-    const curbTex = createCurbTexture();
+    const pbr = createCurbPBR();
     const mat = new THREE.MeshStandardMaterial({
-      map: curbTex,
+      map: pbr.map,
+      roughnessMap: pbr.roughnessMap,
       roughness: 0.65,
       metalness: 0.1
     });
@@ -111,9 +117,7 @@ export class Track {
     const segs = this.segments;
 
     for (const side of [-1, 1]) {
-      const positions = [];
-      const uvs = [];
-      const indices = [];
+      const positions = [], uvs = [], indices = [];
       for (let i = 0; i <= segs; i++) {
         const idx = i % this.samples;
         const p = this.samplePoints[idx];
@@ -142,8 +146,9 @@ export class Track {
   buildBarriers() {
     const wallMat = new THREE.MeshStandardMaterial({
       color: 0xd8dde2,
-      roughness: 0.45,
-      metalness: 0.65,
+      roughness: 0.35,
+      metalness: 0.75,
+      envMapIntensity: 1.0,
       side: THREE.DoubleSide
     });
     const postMat = new THREE.MeshStandardMaterial({ color: 0x3a3d44, metalness: 0.7, roughness: 0.4 });
@@ -151,8 +156,7 @@ export class Track {
     const segs = this.segments;
 
     for (const side of [-1, 1]) {
-      const positions = [];
-      const indices = [];
+      const positions = [], indices = [];
       for (let i = 0; i <= segs; i++) {
         const idx = i % this.samples;
         const p = this.samplePoints[idx];
@@ -174,7 +178,6 @@ export class Track {
       this.scene.add(wall);
     }
 
-    // posts every 10 samples
     const postGeo = new THREE.BoxGeometry(0.18, 1.0, 0.18);
     const maxPosts = Math.floor(this.samples / 10) * 2 + 2;
     const inst = new THREE.InstancedMesh(postGeo, postMat, maxPosts);
@@ -212,8 +215,8 @@ export class Track {
     const bannerMat = new THREE.MeshStandardMaterial({
       map: bannerTex,
       emissiveMap: bannerTex,
-      emissive: 0xffffff,
-      emissiveIntensity: 0.85,
+      emissive: new THREE.Color(0xffffff),
+      emissiveIntensity: 1.4, // trigger bloom
       roughness: 0.4
     });
     const banner = new THREE.Mesh(new THREE.BoxGeometry(this.width + 2.0, 2.1, 0.25), bannerMat);
@@ -221,7 +224,6 @@ export class Track {
     banner.castShadow = true;
     g.add(banner);
 
-    // garis start di aspal
     const stripeMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6 });
     for (let i = -3; i <= 3; i++) {
       for (let j = 0; j < 2; j++) {
@@ -240,7 +242,11 @@ export class Track {
 
   buildStreetLamps() {
     const poleMat = new THREE.MeshStandardMaterial({ color: 0x30343c, metalness: 0.75, roughness: 0.35 });
-    const bulbMat = new THREE.MeshStandardMaterial({ color: 0xffeeaa, emissive: 0xffdd88, emissiveIntensity: 2.5 });
+    const bulbMat = new THREE.MeshStandardMaterial({
+      color: 0xfff0aa,
+      emissive: new THREE.Color(0xffdd88),
+      emissiveIntensity: 4.5
+    });
 
     for (let i = 12; i < this.samples; i += 22) {
       const p = this.samplePoints[i];
@@ -261,13 +267,26 @@ export class Track {
       const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.14, 0.3), bulbMat);
       bulb.position.set(base.x - n.x * side * 1.5, 6.0, base.z - n.z * side * 1.5);
       this.scene.add(bulb);
+
+      // volumetric glow sprite kecil
+      const glowMat = new THREE.SpriteMaterial({
+        map: createGlowSprite(),
+        color: 0xffdd88,
+        transparent: true,
+        opacity: 0.35,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+      const glow = new THREE.Sprite(glowMat);
+      glow.position.copy(bulb.position);
+      glow.scale.setScalar(2.6);
+      this.scene.add(glow);
     }
   }
 
   getNearestInfo(position, hintIndex = 0) {
     let bestIdx = hintIndex;
     let minDist = Infinity;
-
     const range = 26;
     for (let off = -range; off <= range; off++) {
       const idx = (hintIndex + off + this.samples) % this.samples;
@@ -280,28 +299,7 @@ export class Track {
         bestIdx = idx;
       }
     }
-
     const point = this.samplePoints[bestIdx];
     const tangent = this.sampleTangents[bestIdx];
     const normal = this.sampleNormals[bestIdx];
-    const lateral = (position.x - point.x) * normal.x + (position.z - point.z) * normal.z;
-    const t = bestIdx / this.samples;
-
-    return { index: bestIdx, t, point, tangent, normal, lateral };
-  }
-
-  clampToTrack(car) {
-    const info = this.getNearestInfo(car.mesh.position, car.sampleIndex);
-    car.sampleIndex = info.index;
-    car.currentT = info.t;
-
-    const maxLateral = this.width / 2 - 1.05;
-    if (Math.abs(info.lateral) > maxLateral) {
-      const sign = Math.sign(info.lateral);
-      const corrected = info.point.clone().addScaledVector(info.normal, sign * maxLateral);
-      car.mesh.position.x = corrected.x;
-      car.mesh.position.z = corrected.z;
-      car.speed *= 0.82;
-    }
-  }
-}
+    const lateral = (position.x - point.x) * normal.x + (position.z - point.z) *
