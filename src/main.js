@@ -8,6 +8,24 @@ import { AudioEngine } from './audio.js';
 import { Effects } from './effects.js';
 import { PostProcess } from './postprocess.js';
 
+// Tangkap error biar kelihatan di layar HP kalau ada masalah
+window.addEventListener('error', (e) => {
+  console.error('GLOBAL ERROR:', e.message);
+  const el = document.getElementById('loading');
+  if (el) {
+    el.classList.remove('hidden');
+    el.textContent = 'Error: ' + e.message;
+  }
+});
+window.addEventListener('unhandledrejection', (e) => {
+  console.error('PROMISE ERROR:', e.reason);
+  const el = document.getElementById('loading');
+  if (el) {
+    el.classList.remove('hidden');
+    el.textContent = 'Error: ' + (e.reason?.message || e.reason);
+  }
+});
+
 class Game {
   constructor() {
     this.canvas = document.getElementById('game-canvas');
@@ -16,7 +34,7 @@ class Game {
       antialias: true,
       powerPreference: 'high-performance'
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75)); // turun dikit buat bloom
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -35,7 +53,14 @@ class Game {
     this.ui = new UI();
     this.audio = new AudioEngine();
 
-    this.post = new PostProcess(this.renderer, this.scene, this.camera);
+    // PostProcess opsional: kalau gagal di WebView lama, fallback ke render biasa
+    this.post = null;
+    try {
+      this.post = new PostProcess(this.renderer, this.scene, this.camera);
+    } catch (err) {
+      console.warn('PostProcess gagal, pakai render langsung:', err);
+      this.post = null;
+    }
 
     this.totalLaps = 3;
     this.cars = [];
@@ -49,7 +74,8 @@ class Game {
     this.camLook = new THREE.Vector3();
 
     window.addEventListener('resize', () => this.onResize());
-    document.getElementById('btn-start').addEventListener('click', () => this.startRace());
+    const btnStart = document.getElementById('btn-start');
+    if (btnStart) btnStart.addEventListener('click', () => this.startRace());
 
     this.setupCars();
     this.animate();
@@ -68,7 +94,7 @@ class Game {
   resetGrid() {
     this.cars.forEach((car, i) => {
       const t = 0.015 - i * 0.0045;
-      const idx = Math.floor(((t % 1) + 1) % 1 * this.track.samples);
+      const idx = Math.floor((((t % 1) + 1) % 1) * this.track.samples);
       const p = this.track.samplePoints[idx];
       const tan = this.track.sampleTangents[idx];
       const nor = this.track.sampleNormals[idx];
@@ -83,7 +109,8 @@ class Game {
   }
 
   startRace() {
-    document.getElementById('menu').style.display = 'none';
+    const menu = document.getElementById('menu');
+    if (menu) menu.style.display = 'none';
     this.audio.init();
     this.audio.startEngine();
     this.resetGrid();
@@ -97,7 +124,7 @@ class Game {
     this.camera.aspect = window.innerWidth / window.innerHeight;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(window.innerWidth, window.innerHeight);
-    this.post.resize(window.innerWidth, window.innerHeight);
+    if (this.post) this.post.resize(window.innerWidth, window.innerHeight);
   }
 
   computeAIInput(car) {
@@ -187,11 +214,17 @@ class Game {
 
   showFinish() {
     const menu = document.getElementById('menu');
+    if (!menu) return;
     menu.style.display = 'flex';
-    menu.querySelector('h1').textContent = 'RACE SELESAI!';
-    menu.querySelector('p').textContent =
-      `Posisi: ${this.player.raceProgress}/4 • Total: ${this.ui.formatTime(this.raceTime)} • Best Lap: ${this.ui.bestTime < Infinity ? this.ui.formatTime(this.ui.bestTime) : '-'}`;
-    document.getElementById('btn-start').textContent = 'MAIN LAGI';
+    const h1 = menu.querySelector('h1');
+    const p = menu.querySelector('p');
+    const btn = document.getElementById('btn-start');
+    if (h1) h1.textContent = 'RACE SELESAI!';
+    if (p) {
+      p.textContent =
+        `Posisi: ${this.player.raceProgress}/4 • Total: ${this.ui.formatTime(this.raceTime)} • Best Lap: ${this.ui.bestTime < Infinity ? this.ui.formatTime(this.ui.bestTime) : '-'}`;
+    }
+    if (btn) btn.textContent = 'MAIN LAGI';
   }
 
   updateCountdown(dt) {
@@ -226,16 +259,31 @@ class Game {
       this.effects.update(dt);
     }
 
-    this.post.render(dt);
+    if (this.post) {
+      this.post.render(dt);
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
   }
 }
 
-window.addEventListener('load', () => {
+function boot() {
   try {
-    document.getElementById('loading').classList.add('hidden');
+    const loading = document.getElementById('loading');
+    if (loading) loading.classList.add('hidden');
     new Game();
   } catch (e) {
     console.error(e);
-    document.getElementById('loading').textContent = 'Error: ' + e.message;
+    const loading = document.getElementById('loading');
+    if (loading) {
+      loading.classList.remove('hidden');
+      loading.textContent = 'Error: ' + e.message;
+    }
   }
-});
+}
+
+if (document.readyState === 'loading') {
+  window.addEventListener('DOMContentLoaded', boot);
+} else {
+  boot();
+}
