@@ -8,28 +8,32 @@ import { AudioEngine } from './audio.js';
 import { Effects } from './effects.js';
 import { PostProcess } from './postprocess.js';
 
-window.addEventListener('error', (e) => {
-  console.error('GLOBAL ERROR:', e.message);
+function showFatal(msg, stack) {
+  console.error('FATAL:', msg, stack);
   const el = document.getElementById('loading');
   if (el) {
     el.classList.remove('hidden');
-    el.textContent = 'Error: ' + e.message;
+    el.style.whiteSpace = 'pre-wrap';
+    el.style.fontSize = '12px';
+    el.style.padding = '12px';
+    el.style.textAlign = 'left';
+    el.textContent = `Error: ${msg}\n\n${stack || ''}`;
   }
-});
+}
+
+window.addEventListener('error', (e) => showFatal(e.message, e.error?.stack));
 window.addEventListener('unhandledrejection', (e) => {
-  console.error('PROMISE ERROR:', e.reason);
-  const el = document.getElementById('loading');
-  if (el) {
-    el.classList.remove('hidden');
-    el.textContent = 'Error: ' + (e.reason?.message || e.reason);
-  }
+  const r = e.reason;
+  showFatal(r?.message || String(r), r?.stack);
 });
 
 class Game {
   constructor() {
-    this.canvas = document.getElementById('game-canvas');
+    const canvas = document.getElementById('game-canvas');
+    this.canvas = canvas;
+
     this.renderer = new THREE.WebGLRenderer({
-      canvas: this.canvas,
+      canvas,
       antialias: true,
       powerPreference: 'high-performance'
     });
@@ -42,19 +46,34 @@ class Game {
     this.camera = new THREE.PerspectiveCamera(64, window.innerWidth / window.innerHeight, 0.1, 2500);
     this.camera.position.set(0, 8, 16);
 
-    this.world = new World(this.scene, this.renderer);
-    this.track = new Track(this.scene);
-    this.effects = new Effects(this.scene);
+    // Inisialisasi satu per satu dengan try/catch agar kelihatan modul mana yang bermasalah
+    try {
+      this.world = new World(this.scene, this.renderer);
+    } catch (e) {
+      throw new Error('World init: ' + e.message + '\n' + e.stack);
+    }
+
+    try {
+      this.track = new Track(this.scene);
+    } catch (e) {
+      throw new Error('Track init: ' + e.message + '\n' + e.stack);
+    }
+
+    try {
+      this.effects = new Effects(this.scene);
+    } catch (e) {
+      throw new Error('Effects init: ' + e.message + '\n' + e.stack);
+    }
+
     this.input = new Input();
     this.ui = new UI();
     this.audio = new AudioEngine();
 
-    // Coba aktifkan PostProcess; kalau gagal fallback render langsung
     this.post = null;
     try {
       this.post = new PostProcess(this.renderer, this.scene, this.camera);
     } catch (err) {
-      console.warn('PostProcess gagal, fallback ke render biasa:', err);
+      console.warn('PostProcess gagal, fallback render biasa:', err);
       this.post = null;
       this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
       this.renderer.toneMappingExposure = 1.05;
@@ -76,7 +95,12 @@ class Game {
     const btnStart = document.getElementById('btn-start');
     if (btnStart) btnStart.addEventListener('click', () => this.startRace());
 
-    this.setupCars();
+    try {
+      this.setupCars();
+    } catch (e) {
+      throw new Error('setupCars: ' + e.message + '\n' + e.stack);
+    }
+
     this.animate();
   }
 
@@ -251,23 +275,19 @@ class Game {
     requestAnimationFrame(() => this.animate());
     const dt = Math.min(this.clock.getDelta(), 0.05);
 
-    if (this.state === 'countdown') this.updateCountdown(dt);
-    else if (this.state === 'racing') this.updateRace(dt);
-    else {
-      this.world.update(dt, this.player.mesh.position);
-      this.effects.update(dt);
-    }
-
     try {
+      if (this.state === 'countdown') this.updateCountdown(dt);
+      else if (this.state === 'racing') this.updateRace(dt);
+      else {
+        this.world.update(dt, this.player.mesh.position);
+        this.effects.update(dt);
+      }
+
       if (this.post) this.post.render(dt);
       else this.renderer.render(this.scene, this.camera);
     } catch (err) {
-      console.warn('Render post gagal, fallback ke render biasa:', err);
-      this.post = null;
-      this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      this.renderer.toneMappingExposure = 1.05;
-      this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-      this.renderer.render(this.scene, this.camera);
+      console.error('Loop error:', err);
+      showFatal(err.message, err.stack);
     }
   }
 }
@@ -279,11 +299,7 @@ function boot() {
     new Game();
   } catch (e) {
     console.error(e);
-    const loading = document.getElementById('loading');
-    if (loading) {
-      loading.classList.remove('hidden');
-      loading.textContent = 'Error: ' + e.message;
-    }
+    showFatal(e.message, e.stack);
   }
 }
 
