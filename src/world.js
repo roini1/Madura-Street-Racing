@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {
-  createSandTexture, createGrassTexture, createWaterNormalTexture, createEnvMapCanvas
+  createSandPBR, createGrassPBR, createWaterNormalTexture,
+  createEnvMapCanvas, createLightShaftTexture
 } from './textures.js';
 
 export class World {
@@ -16,8 +17,10 @@ export class World {
     this.setupMaduraLandmarks();
     this.setupVegetation();
     this.setupLights();
+    this.setupVolumetricSun();
     this.clouds = [];
     this.setupClouds();
+    this.shafts = [];
   }
 
   setupEnvironmentMap() {
@@ -62,11 +65,9 @@ export class World {
           float h = clamp(dir.y, 0.0, 1.0);
           vec3 col = mix(horizonColor, midColor, smoothstep(0.0, 0.22, h));
           col = mix(col, topColor, smoothstep(0.2, 0.75, h));
-
           float sun = max(dot(dir, normalize(sunDir)), 0.0);
-          col += vec3(1.0, 0.82, 0.55) * pow(sun, 180.0) * 2.2;
-          col += vec3(1.0, 0.55, 0.25) * pow(sun, 12.0) * 0.35;
-
+          col += vec3(1.0, 0.82, 0.55) * pow(sun, 180.0) * 3.0;
+          col += vec3(1.0, 0.55, 0.25) * pow(sun, 12.0) * 0.45;
           gl_FragColor = vec4(col, 1.0);
         }
       `,
@@ -74,18 +75,18 @@ export class World {
       depthWrite: false
     });
     this.scene.add(new THREE.Mesh(skyGeo, skyMat));
-    this.scene.fog = new THREE.FogExp2(0xd9905c, 0.00135);
+    this.scene.fog = new THREE.FogExp2(0xd9905c, 0.00125);
   }
 
   setupOcean() {
     const waterGeo = new THREE.PlaneGeometry(2600, 2600, 48, 48);
     const waterMat = new THREE.MeshStandardMaterial({
       color: 0x0d5b7a,
-      roughness: 0.14,
-      metalness: 0.55,
+      roughness: 0.12,
+      metalness: 0.6,
       normalMap: this.waterNormal,
-      normalScale: new THREE.Vector2(1.1, 1.1),
-      envMapIntensity: 1.35
+      normalScale: new THREE.Vector2(1.2, 1.2),
+      envMapIntensity: 1.5
     });
     this.water = new THREE.Mesh(waterGeo, waterMat);
     this.water.rotation.x = -Math.PI / 2;
@@ -94,11 +95,12 @@ export class World {
   }
 
   setupIsland() {
-    // pulau hijau
-    const grassTex = createGrassTexture();
+    const grass = createGrassPBR(55);
     const landGeo = new THREE.CircleGeometry(520, 64);
     const landMat = new THREE.MeshStandardMaterial({
-      map: grassTex,
+      map: grass.map,
+      normalMap: grass.normalMap,
+      normalScale: new THREE.Vector2(0.6, 0.6),
       roughness: 0.95,
       metalness: 0.0
     });
@@ -108,29 +110,57 @@ export class World {
     land.receiveShadow = true;
     this.scene.add(land);
 
-    // pantai pasir di sisi selatan/utara
-    const sandTex = createSandTexture();
-    const sandMat = new THREE.MeshStandardMaterial({ map: sandTex, roughness: 0.9 });
+    const sand = createSandPBR(60);
+    const sandMat = new THREE.MeshStandardMaterial({
+      map: sand.map,
+      normalMap: sand.normalMap,
+      normalScale: new THREE.Vector2(0.5, 0.5),
+      roughness: 0.9
+    });
     const beach = new THREE.Mesh(new THREE.RingGeometry(490, 560, 64), sandMat);
     beach.rotation.x = -Math.PI / 2;
     beach.position.set(95, -0.28, 130);
     this.scene.add(beach);
   }
 
+  setupVolumetricSun() {
+    // beberapa shaft sinar matahari di langit
+    const shaftTex = createLightShaftTexture();
+    const mat = new THREE.MeshBasicMaterial({
+      map: shaftTex,
+      transparent: true,
+      opacity: 0.22,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide
+    });
+    for (let i = 0; i < 8; i++) {
+      const geo = new THREE.PlaneGeometry(28, 180);
+      const shaft = new THREE.Mesh(geo, mat.clone());
+      shaft.position.set(
+        -120 + i * 55,
+        110,
+        -320 + Math.sin(i * 1.7) * 60
+      );
+      shaft.rotation.z = -0.55;
+      shaft.rotation.y = 0.3;
+      this.scene.add(shaft);
+      this.shafts.push(shaft);
+    }
+  }
+
   setupSuramaduBridge() {
     const g = new THREE.Group();
-    const concrete = new THREE.MeshStandardMaterial({ color: 0xc9ced4, roughness: 0.62, metalness: 0.2 });
-    const towerMat = new THREE.MeshStandardMaterial({ color: 0xd7dce2, roughness: 0.5, metalness: 0.35 });
-    const cableMat = new THREE.MeshStandardMaterial({ color: 0xe8ecf0, metalness: 0.8, roughness: 0.25 });
-    const redLight = new THREE.MeshStandardMaterial({ color: 0xff1111, emissive: 0xff0000, emissiveIntensity: 3 });
+    const concrete = new THREE.MeshStandardMaterial({ color: 0xc9ced4, roughness: 0.62, metalness: 0.25 });
+    const towerMat = new THREE.MeshStandardMaterial({ color: 0xd7dce2, roughness: 0.5, metalness: 0.4 });
+    const cableMat = new THREE.MeshStandardMaterial({ color: 0xe8ecf0, metalness: 0.85, roughness: 0.22 });
+    const redLight = new THREE.MeshStandardMaterial({ color: 0xff1111, emissive: 0xff0000, emissiveIntensity: 6 });
 
-    // Deck jembatan
     const deck = new THREE.Mesh(new THREE.BoxGeometry(110, 1.6, 12), concrete);
     deck.position.y = 42;
     deck.castShadow = true;
     g.add(deck);
 
-    // dua menara utama
     for (const tx of [-32, 32]) {
       for (const tz of [-5.5, 5.5]) {
         const leg = new THREE.Mesh(new THREE.BoxGeometry(3.2, 88, 3.2), towerMat);
@@ -138,19 +168,16 @@ export class World {
         leg.castShadow = true;
         g.add(leg);
       }
-      // crossbeam
       for (const cy of [32, 62, 82]) {
         const beam = new THREE.Mesh(new THREE.BoxGeometry(3.0, 2.4, 14), towerMat);
         beam.position.set(tx, cy, 0);
         g.add(beam);
       }
-      // aviation light
       const topLight = new THREE.Mesh(new THREE.SphereGeometry(0.6, 8, 8), redLight);
       topLight.position.set(tx, 85.5, 0);
       g.add(topLight);
     }
 
-    // kabel stay diagonal
     for (const tx of [-32, 32]) {
       for (const sideZ of [-5.2, 5.2]) {
         for (let k = 1; k <= 9; k++) {
@@ -170,8 +197,9 @@ export class World {
       }
     }
 
-    // lampu jalan di jembatan
-    const lampMat = new THREE.MeshStandardMaterial({ color: 0xfff0aa, emissive: 0xffdd77, emissiveIntensity: 2.5 });
+    const lampMat = new THREE.MeshStandardMaterial({
+      color: 0xfff0aa, emissive: 0xffdd77, emissiveIntensity: 5
+    });
     for (let x = -50; x <= 50; x += 10) {
       for (const z of [-5, 5]) {
         const l = new THREE.Mesh(new THREE.SphereGeometry(0.32, 6, 6), lampMat);
@@ -187,7 +215,6 @@ export class World {
   }
 
   setupMaduraLandmarks() {
-    // Rumah Adat Madura (atap melengkung khas)
     const buildRumahAdat = (x, z, ry = 0) => {
       const g = new THREE.Group();
       const wallMat = new THREE.MeshStandardMaterial({ color: 0xf2ead8, roughness: 0.85 });
@@ -195,11 +222,9 @@ export class World {
       const roofMat = new THREE.MeshStandardMaterial({ color: 0xb53a22, roughness: 0.7 });
 
       const body = new THREE.Mesh(new THREE.BoxGeometry(9, 3.6, 6), wallMat);
-      body.position.y = 1.8;
-      body.castShadow = true; body.receiveShadow = true;
+      body.position.y = 1.8; body.castShadow = true; body.receiveShadow = true;
       g.add(body);
 
-      // tiang penyangga
       for (const sx of [-4.2, 0, 4.2]) {
         for (const sz of [-3.2, 3.2]) {
           const col = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.25, 4.0, 8), woodMat);
@@ -207,25 +232,18 @@ export class World {
           g.add(col);
         }
       }
-      // atap melengkung bertingkat
       const roof1 = new THREE.Mesh(new THREE.BoxGeometry(10.5, 0.7, 7.4), roofMat);
-      roof1.position.y = 4.0;
-      g.add(roof1);
+      roof1.position.y = 4.0; g.add(roof1);
       const roof2 = new THREE.Mesh(new THREE.BoxGeometry(8.2, 1.2, 5.4), roofMat);
-      roof2.position.y = 4.9;
-      roof2.scale.x = 0.92;
-      g.add(roof2);
+      roof2.position.y = 4.9; roof2.scale.x = 0.92; g.add(roof2);
       const roofTop = new THREE.Mesh(new THREE.BoxGeometry(5.6, 1.5, 3.4), roofMat);
-      roofTop.position.y = 6.1;
-      g.add(roofTop);
-      // tanduk atap khas
+      roofTop.position.y = 6.1; g.add(roofTop);
       for (const sx of [-1, 1]) {
         const horn = new THREE.Mesh(new THREE.ConeGeometry(0.5, 2.4, 5), roofMat);
         horn.position.set(sx * 2.8, 7.4, 0);
         horn.rotation.z = sx * -0.35;
         g.add(horn);
       }
-
       g.position.set(x, 0, z);
       g.rotation.y = ry;
       this.scene.add(g);
@@ -236,34 +254,24 @@ export class World {
     buildRumahAdat(250, 320, -0.5);
     buildRumahAdat(330, 40, -1.2);
 
-    // Masjid dengan kubah
     const buildMasjid = (x, z, ry = 0) => {
       const g = new THREE.Group();
       const wallMat = new THREE.MeshStandardMaterial({ color: 0xf5f3ea, roughness: 0.75 });
-      const domeMat = new THREE.MeshStandardMaterial({ color: 0x1f8a70, metalness: 0.5, roughness: 0.25 });
+      const domeMat = new THREE.MeshStandardMaterial({ color: 0x1f8a70, metalness: 0.55, roughness: 0.22 });
       const goldMat = new THREE.MeshStandardMaterial({ color: 0xffd700, metalness: 0.9, roughness: 0.2 });
 
       const base = new THREE.Mesh(new THREE.BoxGeometry(12, 6, 12), wallMat);
       base.position.y = 3; base.castShadow = true; base.receiveShadow = true;
       g.add(base);
-
       const dome = new THREE.Mesh(new THREE.SphereGeometry(4.2, 20, 14, 0, Math.PI * 2, 0, Math.PI / 2), domeMat);
-      dome.position.y = 6.1;
-      dome.castShadow = true;
-      g.add(dome);
-
+      dome.position.y = 6.1; dome.castShadow = true; g.add(dome);
       const finial = new THREE.Mesh(new THREE.ConeGeometry(0.3, 1.8, 8), goldMat);
-      finial.position.y = 10.8;
-      g.add(finial);
+      finial.position.y = 10.8; g.add(finial);
 
-      // menara
       const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.1, 16, 12), wallMat);
-      tower.position.set(8, 8, 0);
-      tower.castShadow = true;
-      g.add(tower);
+      tower.position.set(8, 8, 0); tower.castShadow = true; g.add(tower);
       const towerDome = new THREE.Mesh(new THREE.ConeGeometry(1.3, 3.2, 12), domeMat);
-      towerDome.position.set(8, 17.5, 0);
-      g.add(towerDome);
+      towerDome.position.set(8, 17.5, 0); g.add(towerDome);
 
       g.position.set(x, 0, z);
       g.rotation.y = ry;
@@ -273,7 +281,6 @@ export class World {
   }
 
   setupVegetation() {
-    // pohon kelapa instanced
     const trunkGeo = new THREE.CylinderGeometry(0.16, 0.28, 6.5, 7);
     const trunkMat = new THREE.MeshStandardMaterial({ color: 0x6a4a2a, roughness: 0.92 });
     const leafGeo = new THREE.ConeGeometry(0.9, 3.2, 5);
@@ -285,7 +292,6 @@ export class World {
       const r = 80 + Math.random() * 330;
       const x = 95 + Math.cos(a) * r;
       const z = 130 + Math.sin(a) * r;
-      // hindari terlalu dekat sirkuit inti
       if (x > -60 && x < 310 && z > -40 && z < 320 && Math.random() < 0.55) continue;
       palmPositions.push([x, z, 0.75 + Math.random() * 0.55]);
     }
@@ -320,7 +326,6 @@ export class World {
     leafInst.castShadow = true;
     this.scene.add(trunkInst, leafInst);
 
-    // batu pantai
     const rockMat = new THREE.MeshStandardMaterial({ color: 0x6f6c66, roughness: 0.95 });
     const rockGeo = new THREE.DodecahedronGeometry(1.6, 0);
     for (let i = 0; i < 24; i++) {
@@ -360,7 +365,7 @@ export class World {
     this.hemi = new THREE.HemisphereLight(0xbfd8ff, 0x4a3a28, 0.85);
     this.scene.add(this.hemi);
 
-    this.sun = new THREE.DirectionalLight(0xffd7a8, 2.6);
+    this.sun = new THREE.DirectionalLight(0xffd7a8, 2.9);
     this.sun.position.set(140, 180, -120);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(1024, 1024);
@@ -384,9 +389,7 @@ export class World {
       this.waterNormal.offset.x += dt * 0.018;
       this.waterNormal.offset.y += dt * 0.012;
     }
-    for (const c of this.clouds) {
-      c.position.x += dt * 1.8;
-    }
+    for (const c of this.clouds) c.position.x += dt * 1.8;
     if (focusPos && this.sun) {
       this.sun.position.set(focusPos.x + 140, 180, focusPos.z - 120);
       this.sun.target.position.set(focusPos.x, 0, focusPos.z);
