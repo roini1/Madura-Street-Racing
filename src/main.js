@@ -6,6 +6,7 @@ import { Input } from './input.js';
 import { UI } from './ui.js';
 import { AudioEngine } from './audio.js';
 import { Effects } from './effects.js';
+import { PostProcess } from './postprocess.js';
 
 class Game {
   constructor() {
@@ -15,11 +16,11 @@ class Game {
       antialias: true,
       powerPreference: 'high-performance'
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75)); // turun dikit buat bloom
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.15;
+    this.renderer.toneMappingExposure = 1.0;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
@@ -34,10 +35,12 @@ class Game {
     this.ui = new UI();
     this.audio = new AudioEngine();
 
+    this.post = new PostProcess(this.renderer, this.scene, this.camera);
+
     this.totalLaps = 3;
     this.cars = [];
     this.player = null;
-    this.state = 'menu'; // menu | countdown | racing | finished
+    this.state = 'menu';
     this.clock = new THREE.Clock();
     this.raceTime = 0;
     this.countdownTimer = 0;
@@ -55,8 +58,7 @@ class Game {
   setupCars() {
     const colors = [0x1e78ff, 0xf2c200, 0x18b85a, 0xe02020];
     for (let i = 0; i < 4; i++) {
-      const isPlayer = (i === 3);
-      const car = new Car(this.scene, colors[i], isPlayer);
+      const car = new Car(this.scene, colors[i], i === 3);
       this.cars.push(car);
     }
     this.player = this.cars[3];
@@ -95,24 +97,20 @@ class Game {
     this.camera.aspect = window.innerWidth / window.innerHeight;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.post.resize(window.innerWidth, window.innerHeight);
   }
 
   computeAIInput(car) {
-    const lookAheadSamples = 14;
-    const targetIdx = (car.sampleIndex + lookAheadSamples) % this.track.samples;
+    const targetIdx = (car.sampleIndex + 14) % this.track.samples;
     const target = this.track.samplePoints[targetIdx];
-
     const toTarget = target.clone().sub(car.mesh.position);
     const forward = new THREE.Vector3(0, 0, -1).applyEuler(car.mesh.rotation);
     const cross = forward.x * toTarget.z - forward.z * toTarget.x;
 
-    // FIX: cross positif = target di kiri -> left=true
     let left = false, right = false;
-    const steerMag = Math.abs(cross);
     if (cross > 0.6) left = true;
     else if (cross < -0.6) right = true;
 
-    // cek tikungan tajam di depan
     const tanNow = this.track.sampleTangents[car.sampleIndex];
     const tanAhead = this.track.sampleTangents[(car.sampleIndex + 26) % this.track.samples];
     const dot = tanNow.x * tanAhead.x + tanNow.z * tanAhead.z;
@@ -123,32 +121,24 @@ class Game {
     const gas = sharp ? (speedKmh < 60) : true;
     const brake = sharp && speedKmh > 115;
 
-    return {
-      left, right,
-      gas: gas && !brake,
-      brake,
-      nitro: useNitro
-    };
+    return { left, right, gas: gas && !brake, brake, nitro: useNitro };
   }
 
   updateRace(dt) {
     this.raceTime += dt;
 
-    // Player
-    this.player.update(dt, this.input, this.effects, this.track);
+    this.player.update(dt, this.input, this.effects);
     this.track.clampToTrack(this.player);
     this.player.lapTime += dt;
 
-    // AI
     for (const car of this.cars) {
       if (car === this.player) continue;
       const aiInput = this.computeAIInput(car);
-      car.update(dt, aiInput, this.effects, this.track);
+      car.update(dt, aiInput, this.effects);
       this.track.clampToTrack(car);
       car.lapTime += dt;
     }
 
-    // Lap counting
     for (const car of this.cars) {
       const prevT = car._prevT;
       if (prevT > 0.88 && car.currentT < 0.12) {
@@ -162,7 +152,6 @@ class Game {
       car._prevT = car.currentT;
     }
 
-    // Posisi balap
     const sorted = [...this.cars].sort((a, b) => {
       if (a.finished && !b.finished) return -1;
       if (b.finished && !a.finished) return 1;
@@ -170,28 +159,21 @@ class Game {
     });
     sorted.forEach((c, i) => { c.raceProgress = i + 1; });
 
-    // Kamera dinamis
     const carPos = this.player.mesh.position;
     const back = new THREE.Vector3(0, 0, 1).applyEuler(this.player.mesh.rotation);
-    const desiredPos = carPos.clone()
-      .addScaledVector(back, 8.2)
-      .add(new THREE.Vector3(0, 3.6, 0));
-
-    const lerp = 1 - Math.exp(-6.5 * dt);
-    this.camPos.lerp(desiredPos, lerp);
+    const desiredPos = carPos.clone().addScaledVector(back, 8.2).add(new THREE.Vector3(0, 3.6, 0));
+    this.camPos.lerp(desiredPos, 1 - Math.exp(-6.5 * dt));
     this.camera.position.copy(this.camPos);
 
     const lookAhead = carPos.clone().addScaledVector(this.player.forward, 5.5).add(new THREE.Vector3(0, 1.3, 0));
     this.camLook.lerp(lookAhead, 1 - Math.exp(-9 * dt));
     this.camera.lookAt(this.camLook);
 
-    // FOV nitro kick
     const targetFov = this.player.nitroActive ? 76 : (64 + Math.min(5, this.player.getSpeedKmh() / 45));
     this.camFov += (targetFov - this.camFov) * Math.min(1, dt * 5);
     this.camera.fov = this.camFov;
     this.camera.updateProjectionMatrix();
 
-    // Environment follow
     this.world.update(dt, carPos);
     this.effects.update(dt);
     this.audio.updateEngine(this.player.speed, this.player.maxSpeed);
@@ -207,27 +189,22 @@ class Game {
     const menu = document.getElementById('menu');
     menu.style.display = 'flex';
     menu.querySelector('h1').textContent = 'RACE SELESAI!';
-    menu.querySelector('p').textContent = `Posisi: ${this.player.raceProgress}/4 • Total: ${this.ui.formatTime(this.raceTime)} • Best Lap: ${this.ui.bestTime < Infinity ? this.ui.formatTime(this.ui.bestTime) : '-'}`;
+    menu.querySelector('p').textContent =
+      `Posisi: ${this.player.raceProgress}/4 • Total: ${this.ui.formatTime(this.raceTime)} • Best Lap: ${this.ui.bestTime < Infinity ? this.ui.formatTime(this.ui.bestTime) : '-'}`;
     document.getElementById('btn-start').textContent = 'MAIN LAGI';
   }
 
   updateCountdown(dt) {
     this.countdownTimer -= dt;
-    const prev = Math.ceil(this.countdownTimer);
-    if (this.countdownTimer > 3.0) {
-      this.ui.showCountdown('3');
-    } else if (this.countdownTimer > 2.0) {
-      this.ui.showCountdown('2');
-    } else if (this.countdownTimer > 1.0) {
-      this.ui.showCountdown('1');
-    } else if (this.countdownTimer > 0) {
-      this.ui.showCountdown('GO!');
-    } else {
+    if (this.countdownTimer > 3.0) this.ui.showCountdown('3');
+    else if (this.countdownTimer > 2.0) this.ui.showCountdown('2');
+    else if (this.countdownTimer > 1.0) this.ui.showCountdown('1');
+    else if (this.countdownTimer > 0) this.ui.showCountdown('GO!');
+    else {
       this.ui.showCountdown(null);
       this.state = 'racing';
     }
 
-    // kamera menghadap mobil saat countdown
     const carPos = this.player.mesh.position;
     const back = new THREE.Vector3(0, 0, 1).applyEuler(this.player.mesh.rotation);
     const desired = carPos.clone().addScaledVector(back, 8.5).add(new THREE.Vector3(0, 3.4, 0));
@@ -242,20 +219,14 @@ class Game {
     requestAnimationFrame(() => this.animate());
     const dt = Math.min(this.clock.getDelta(), 0.05);
 
-    if (this.state === 'countdown') {
-      this.updateCountdown(dt);
-    } else if (this.state === 'racing') {
-      this.updateRace(dt);
-    } else if (this.state === 'finished') {
-      // kamera muter halus / idle
+    if (this.state === 'countdown') this.updateCountdown(dt);
+    else if (this.state === 'racing') this.updateRace(dt);
+    else {
       this.world.update(dt, this.player.mesh.position);
       this.effects.update(dt);
-    } else {
-      // menu preview
-      this.world.update(dt, this.player.mesh.position);
     }
 
-    this.renderer.render(this.scene, this.camera);
+    this.post.render(dt);
   }
 }
 
